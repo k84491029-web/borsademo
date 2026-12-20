@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#131722">
+<title>BorsaDemo</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--text:#d1d4dc;--muted:#787b86;--up:#26a69a;--down:#ef5350;--accent:#2962ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:700;color:var(--accent);margin-right:6px}
+select,input,button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+button{cursor:pointer}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tf{display:flex;gap:4px}
+.tf button{padding:4px 8px}
+.muted{color:var(--muted)}
+main{flex:1;display:flex;flex-direction:column;min-height:0}
+@media(min-width:800px){main{flex-direction:row}}
+#chartWrap{flex:1;min-height:320px;position:relative}
+#chart{position:absolute;inset:0}
+aside{display:flex;flex-direction:column;gap:12px;padding:12px;overflow:auto;background:var(--panel);border-top:1px solid var(--line)}
+@media(min-width:800px){aside{width:320px;border-top:0;border-left:1px solid var(--line)}}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.card h3{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.price{font-size:26px;font-weight:700}
+.chg{font-weight:600}
+.up{color:var(--up)} .down{color:var(--down)}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.wl{cursor:pointer}
+.wl:hover{background:var(--line)}
+.trade{display:flex;gap:6px}
+.trade input{width:90px}
+.trade button{flex:1;font-weight:600}
+.buy{background:var(--up);border-color:var(--up);color:#fff}
+.sell{background:var(--down);border-color:var(--down);color:#fff}
+#msg{min-height:18px;margin-top:6px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">BorsaDemo</span>
+  <select id="sym"></select>
+  <div class="tf" id="tf"></div>
+  <button id="reset" style="margin-left:auto">Sıfırla</button>
+  <span class="muted">Demo · simüle veri</span>
+</header>
+
+<main>
+  <div id="chartWrap"><div id="chart"></div></div>
+  <aside>
+    <div class="card">
+      <div id="name" class="muted"></div>
+      <div class="price" id="price">-</div>
+      <div class="chg" id="chg">-</div>
+    </div>
+
+    <div class="card">
+      <h3>Piyasa emri</h3>
+      <div class="trade">
+        <input id="qty" type="number" min="1" step="1" value="10">
+        <button class="buy" id="buy">Al</button>
+        <button class="sell" id="sell">Sat</button>
+      </div>
+      <div id="msg"></div>
+    </div>
+
+    <div class="card">
+      <h3>Portföy</h3>
+      <div class="row"><span>Nakit</span><span id="cash"></span></div>
+      <div class="row"><span>Toplam değer</span><span id="equity"></span></div>
+      <div id="positions"></div>
+    </div>
+
+    <div class="card">
+      <h3>İzleme listesi</h3>
+      <div id="wl"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const SYMBOLS = {
+  THYAO:  {name:'Türk Hava Yolları', p:285},
+  GARAN:  {name:'Garanti BBVA',      p:128},
+  ASELS:  {name:'Aselsan',           p:72},
+  AAPL:   {name:'Apple',             p:235},
+  BTCUSD: {name:'Bitcoin / USD',     p:96000},
+  EURUSD: {name:'Euro / USD',        p:1.17}
+};
+const TF = {'1dk':60, '5dk':300, '1sa':3600, '1G':86400};
+const N = 300, START_CASH = 100000;
+
+// ---- Durum (localStorage'da saklanır) ----
+const store = JSON.parse(localStorage.getItem('borsademo') || 'null') || {cash:START_CASH, pos:{}};
+const save = () => localStorage.setItem('borsademo', JSON.stringify(store));
+
+const prices = {}, openP = {};
+for (const s in SYMBOLS) { prices[s] = SYMBOLS[s].p; openP[s] = SYMBOLS[s].p; }
+let active = 'THYAO', tfKey = '1G', candles = [];
+
+// ---- Yardımcılar ----
+const $ = id => document.getElementById(id);
+const decimals = p => p < 10 ? 4 : 2;
+const fmtP = (n, s = active) => n.toLocaleString('tr-TR', {minimumFractionDigits:decimals(n), maximumFractionDigits:decimals(n)});
+const fmtM = n => n.toLocaleString('tr-TR', {minimumFractionDigits:2, maximumFractionDigits:2});
+const pct = (a, b) => (a - b) / b * 100;
+const cls = v => v >= 0 ? 'up' : 'down';
+
+// Tekrarlanabilir rastgele sayı üreteci (sembol+zaman dilimine göre aynı mum geçmişi)
+function seeded(str) {
+  let h = 7;
+  for (const c of str) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  h = h || 1;
+  return () => {
+    h ^= h << 13; h >>>= 0;
+    h ^= h >>> 17;
+    h ^= h << 5;  h >>>= 0;
+    return h / 4294967296;
+  };
+}
+
+// Sahte OHLC mum verisi üretir; son kapanış, güncel fiyata ölçeklenir
+function genCandles(sym, tf) {
+  const r = seeded(sym + tf), step = TF[tf];
+  const arr = [];
+  let p = 100;
+  let t = Math.floor(Date.now() / 1000) - N * step;
+  t -= t % step;
+  for (let i = 0; i < N; i++) {
+    const o = p, c = o * (1 + (r() - 0.5) * 0.02);
+    const hi = Math.max(o, c) * (1 + r() * 0.008);
+    const lo = Math.min(o, c) * (1 - r() * 0.008);
+    arr.push({time:t, open:o, high:hi, low:lo, close:c, vol: Math.floor(r() * 900 + 100)});
+    p = c; t += step;
+  }
+  const k = prices[sym] / arr[arr.length - 1].close;
+  arr.forEach(x => { x.open *= k; x.high *= k; x.low *= k; x.close *= k; });
+  return arr;
+}
+
+// ---- Grafik ----
+const chartEl = $('chart');
+const chart = LightweightCharts.createChart(chartEl, {
+  layout: {background:{color:'#131722'}, textColor:'#d1d4dc'},
+  grid: {vertLines:{color:'#2a2e39'}, horzLines:{color:'#2a2e39'}},
+  timeScale: {timeVisible:true, borderColor:'#2a2e39'},
+  rightPriceScale: {borderColor:'#2a2e39'}
+});
+const candleS = chart.addCandlestickSeries({
+  upColor:'#26a69a', downColor:'#ef5350', borderVisible:false,
+  wickUpColor:'#26a69a', wickDownColor:'#ef5350'
+});
+const volS = chart.addHistogramSeries({priceFormat:{type:'volume'}, priceScaleId:'vol'});
+chart.priceScale('vol').applyOptions({scaleMargins:{top:0.8, bottom:0}});
+new ResizeObserver(() => chart.resize(chartEl.clientWidth, chartEl.clientHeight)).observe(chartEl);
+
+function load() {
+  candles = genCandles(active, tfKey);
+  candleS.setData(candles.map(({time, open, high, low, close}) => ({time, open, high, low, close})));
+  volS.setData(candles.map(c => ({time:c.time, value:c.vol, color: c.close >= c.open ? '#26a69a66' : '#ef535066'})));
+  chart.timeScale().fitContent();
+  renderAll();
+}
+
+// Canlı fiyat akışı simülasyonu
+setInterval(() => {
+  for (const s in prices) prices[s] *= 1 + (Math.random() - 0.5) * (s === active ? 0.002 : 0.001);
+  const c = candles[candles.length - 1];
+  const p = prices[active];
+  c.close = p; c.high = Math.max(c.high, p); c.low = Math.min(c.low, p);
+  candleS.update({time:c.time, open:c.open, high:c.high, low:c.low, close:c.close});
+  renderAll();
+}, 1000);
+
+// ---- Arayüz ----
+function renderAll() {
+  const p = prices[active], o = openP[active];
+  $('name').textContent = `${active} · ${SYMBOLS[active].name}`;
+  $('price').textContent = fmtP(p);
+  const ch = pct(p, o);
+  $('chg').textContent = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}% (oturum)`;
+  $('chg').className = 'chg ' + cls(ch);
+
+  let posVal = 0;
+  const posHtml = [];
+  for (const s in store.pos) {
+    const pos = store.pos[s], val = pos.qty * prices[s];
+    const pnl = (prices[s] - pos.avg) * pos.qty;
+    posVal += val;
+    posHtml.push(`<div class="row"><span>${s} · ${pos.qty} adet<br><span class="muted">ort. ${fmtP(pos.avg, s)}</span></span>
+      <span class="${cls(pnl)}">${pnl >= 0 ? '+' : ''}${fmtM(pnl)}</span></div>`);
+  }
+  $('positions').innerHTML = posHtml.join('') || '<div class="muted">Açık pozisyon yok</div>';
+  $('cash').textContent = fmtM(store.cash);
+  $('equity').textContent = fmtM(store.cash + posVal);
+
+  $('wl').innerHTML = Object.keys(SYMBOLS).map(s => {
+    const c = pct(prices[s], openP[s]);
+    return `<div class="row wl" data-s="${s}"><span>${s}</span>
+      <span>${fmtP(prices[s], s)} <span class="${cls(c)}">${c >= 0 ? '+' : ''}${c.toFixed(2)}%</span></span></div>`;
+  }).join('');
+}
+
+function trade(side) {
+  const msg = $('msg');
+  const q = Math.floor(+$('qty').value);
+  if (!(q > 0)) return msg.textContent = 'Geçerli bir miktar girin.';
+  const p = prices[active];
+  const pos = store.pos[active] || {qty:0, avg:0};
+
+  if (side === 'buy') {
+    const cost = q * p;
+    if (cost > store.cash) return msg.textContent = 'Yetersiz nakit.';
+    store.cash -= cost;
+    pos.avg = (pos.avg * pos.qty + cost) / (pos.qty + q);
+    pos.qty += q;
+    msg.textContent = `${q} adet ${active} alındı @ ${fmtP(p)}`;
+  } else {
+    if (q > pos.qty) return msg.textContent = 'Yetersiz pozisyon.';
+    store.cash += q * p;
+    pos.qty -= q;
+    msg.textContent = `${q} adet ${active} satıldı @ ${fmtP(p)}`;
+  }
+
+  if (pos.qty > 0) store.pos[active] = pos;
+  else delete store.pos[active];
+  save();
+  renderAll();
+}
+
+function select(s) {
+  active = s;
+  $('sym').value = s;
+  load();
+}
+
+// ---- Başlangıç ----
+$('sym').innerHTML = Object.keys(SYMBOLS).map(s => `<option value="${s}">${s}</option>`).join('');
+$('sym').value = active;
+$('sym').onchange = e => select(e.target.value);
+
+const tfBox = $('tf');
+for (const k of Object.keys(TF)) {
+  const b = document.createElement('button');
+  b.textContent = k;
+  if (k === tfKey) b.className = 'on';
+  b.onclick = () => {
+    tfKey = k;
+    [...tfBox.children].forEach(x => x.className = x === b ? 'on' : '');
+    load();
+  };
+  tfBox.appendChild(b);
+}
+
+$('buy').onclick = () => trade('buy');
+$('sell').onclick = () => trade('sell');
+$('reset').onclick = () => {
+  if (!confirm('Portföy sıfırlansın mı?')) return;
+  store.cash = START_CASH;
+  store.pos = {};
+  save();
+  $('msg').textContent = 'Portföy sıfırlandı.';
+  renderAll();
+};
+$('wl').onclick = e => {
+  const row = e.target.closest('.wl');
+  if (row) select(row.dataset.s);
+};
+
+load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
