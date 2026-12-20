@@ -16,32 +16,50 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .brand{font-weight:700;color:var(--accent);margin-right:6px}
 select,input,button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+input{width:100%}
 button{cursor:pointer}
 button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.4;cursor:default}
 .tf{display:flex;gap:4px}
 .tf button{padding:4px 8px}
 .muted{color:var(--muted)}
+#tools{display:flex;align-items:center;gap:4px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#tools button{padding:4px 8px;font-size:13px}
+#hint{margin-left:8px;font-size:12px}
 main{flex:1;display:flex;flex-direction:column;min-height:0}
 @media(min-width:800px){main{flex-direction:row}}
 #chartWrap{flex:1;min-height:320px;position:relative}
 #chart{position:absolute;inset:0}
+#ov{position:absolute;inset:0;z-index:5;pointer-events:none}
 aside{display:flex;flex-direction:column;gap:12px;padding:12px;overflow:auto;background:var(--panel);border-top:1px solid var(--line)}
-@media(min-width:800px){aside{width:320px;border-top:0;border-left:1px solid var(--line)}}
+@media(min-width:800px){aside{width:330px;border-top:0;border-left:1px solid var(--line)}}
 .card{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 .card h3{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
 .price{font-size:26px;font-weight:700}
 .chg{font-weight:600}
 .up{color:var(--up)} .down{color:var(--down)}
-.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .wl{cursor:pointer}
 .wl:hover{background:var(--line)}
-.trade{display:flex;gap:6px}
-.trade input{width:90px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid2 label{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.grid2 button{grid-column:1/-1;font-weight:600}
+.trade{display:flex;gap:6px;margin-top:8px}
 .trade button{flex:1;font-weight:600}
 .buy{background:var(--up);border-color:var(--up);color:#fff}
 .sell{background:var(--down);border-color:var(--down);color:#fff}
-#msg{min-height:18px;margin-top:6px;color:var(--muted)}
+#msg{min-height:18px;margin-top:6px;color:var(--muted);font-size:13px}
+#orders{margin-top:6px}
+#orders button{padding:2px 8px;font-size:12px}
+/* Eğitim penceresi */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+.modal.show{display:flex}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:600px;width:100%;padding:18px;max-height:90vh;overflow:auto}
+.box h2{margin:12px 0 10px;font-size:18px;color:var(--accent)}
+.box p{line-height:1.6;margin:0 0 8px}
+.box ul{padding-left:18px;line-height:1.7;margin:0 0 8px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px}
 </style>
 </head>
 <body>
@@ -49,12 +67,29 @@ aside{display:flex;flex-direction:column;gap:12px;padding:12px;overflow:auto;bac
   <span class="brand">BorsaDemo</span>
   <select id="sym"></select>
   <div class="tf" id="tf"></div>
+  <button id="edubtn">📘 Eğitim</button>
+  <button id="installBtn" class="on" hidden>📲 Uygulamayı indir</button>
   <button id="reset" style="margin-left:auto">Sıfırla</button>
   <span class="muted">Demo · simüle veri</span>
 </header>
 
+<div id="tools">
+  <button class="tool on" data-t="select">Seç</button>
+  <button class="tool" data-t="trend">Trend çizgisi</button>
+  <button class="tool" data-t="hline">Yatay çizgi</button>
+  <button class="tool" data-t="zone">Bölge</button>
+  <button class="tool" data-t="text">Metin</button>
+  <button id="auto">Otomatik S/D</button>
+  <button id="ma" class="on">MA20: Açık</button>
+  <button id="clear">Temizle</button>
+  <span class="muted" id="hint"></span>
+</div>
+
 <main>
-  <div id="chartWrap"><div id="chart"></div></div>
+  <div id="chartWrap">
+    <div id="chart"></div>
+    <canvas id="ov"></canvas>
+  </div>
   <aside>
     <div class="card">
       <div id="name" class="muted"></div>
@@ -63,13 +98,35 @@ aside{display:flex;flex-direction:column;gap:12px;padding:12px;overflow:auto;bac
     </div>
 
     <div class="card">
-      <h3>Piyasa emri</h3>
+      <h3>Emir</h3>
+      <div class="grid2">
+        <label>Emir türü
+          <select id="otype">
+            <option value="market">Piyasa</option>
+            <option value="limit">Limit</option>
+            <option value="stop">Stop</option>
+          </select>
+        </label>
+        <label>Miktar (adet)
+          <input id="qty" type="number" min="1" step="1" value="10">
+        </label>
+        <label>Limit / stop fiyatı
+          <input id="oprice" type="number" step="any" placeholder="Fiyat" disabled>
+        </label>
+        <label>Zarar durdur
+          <input id="sl" type="number" step="any" placeholder="İsteğe bağlı">
+        </label>
+        <label>Kâr al
+          <input id="tp" type="number" step="any" placeholder="İsteğe bağlı">
+        </label>
+        <button id="slbtn">Açık pozisyona SL/TP uygula</button>
+      </div>
       <div class="trade">
-        <input id="qty" type="number" min="1" step="1" value="10">
         <button class="buy" id="buy">Al</button>
         <button class="sell" id="sell">Sat</button>
       </div>
       <div id="msg"></div>
+      <div id="orders"></div>
     </div>
 
     <div class="card">
@@ -86,6 +143,24 @@ aside{display:flex;flex-direction:column;gap:12px;padding:12px;overflow:auto;bac
   </aside>
 </main>
 
+<!-- Eğitim penceresi -->
+<div class="modal" id="edu">
+  <div class="box">
+    <select id="eduSel"></select>
+    <h2 id="eduT"></h2>
+    <div id="eduB"></div>
+    <div class="nav">
+      <button id="eduPrev">Geri</button>
+      <span class="muted" id="eduN"></span>
+      <button id="eduNext" class="on">İleri</button>
+    </div>
+    <div class="nav">
+      <button id="eduDemo" class="on">▶ Grafikte göster</button>
+      <button id="eduClose">Kapat</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SYMBOLS = {
   THYAO:  {name:'Türk Hava Yolları', p:285},
@@ -98,23 +173,28 @@ const SYMBOLS = {
 const TF = {'1dk':60, '5dk':300, '1sa':3600, '1G':86400};
 const N = 300, START_CASH = 100000;
 
-// ---- Durum (localStorage'da saklanır) ----
-const store = JSON.parse(localStorage.getItem('borsademo') || 'null') || {cash:START_CASH, pos:{}};
+// ---- Durum ----
+const store = JSON.parse(localStorage.getItem('borsademo') || 'null') || {cash:START_CASH, pos:{}, orders:[]};
+if (!store.orders) store.orders = [];
 const save = () => localStorage.setItem('borsademo', JSON.stringify(store));
 
 const prices = {}, openP = {};
 for (const s in SYMBOLS) { prices[s] = SYMBOLS[s].p; openP[s] = SYMBOLS[s].p; }
 let active = 'THYAO', tfKey = '1G', candles = [];
+let tool = 'select', pending = null, preview = null, showMA = true;
+const drawings = {};
+const dkey = () => active + '|' + tfKey;
+const list = () => drawings[dkey()] || (drawings[dkey()] = []);
 
 // ---- Yardımcılar ----
 const $ = id => document.getElementById(id);
 const decimals = p => p < 10 ? 4 : 2;
-const fmtP = (n, s = active) => n.toLocaleString('tr-TR', {minimumFractionDigits:decimals(n), maximumFractionDigits:decimals(n)});
+const fmtP = n => n.toLocaleString('tr-TR', {minimumFractionDigits:decimals(n), maximumFractionDigits:decimals(n)});
 const fmtM = n => n.toLocaleString('tr-TR', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = (a, b) => (a - b) / b * 100;
 const cls = v => v >= 0 ? 'up' : 'down';
+const msgSet = t => { $('msg').textContent = t; };
 
-// Tekrarlanabilir rastgele sayı üreteci (sembol+zaman dilimine göre aynı mum geçmişi)
 function seeded(str) {
   let h = 7;
   for (const c of str) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -127,7 +207,6 @@ function seeded(str) {
   };
 }
 
-// Sahte OHLC mum verisi üretir; son kapanış, güncel fiyata ölçeklenir
 function genCandles(sym, tf) {
   const r = seeded(sym + tf), step = TF[tf];
   const arr = [];
@@ -146,6 +225,17 @@ function genCandles(sym, tf) {
   return arr;
 }
 
+function ma20(arr) {
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < arr.length; i++) {
+    sum += arr[i].close;
+    if (i >= 20) sum -= arr[i - 20].close;
+    if (i >= 19) out.push({time:arr[i].time, value:sum / 20});
+  }
+  return out;
+}
+
 // ---- Grafik ----
 const chartEl = $('chart');
 const chart = LightweightCharts.createChart(chartEl, {
@@ -160,25 +250,278 @@ const candleS = chart.addCandlestickSeries({
 });
 const volS = chart.addHistogramSeries({priceFormat:{type:'volume'}, priceScaleId:'vol'});
 chart.priceScale('vol').applyOptions({scaleMargins:{top:0.8, bottom:0}});
-new ResizeObserver(() => chart.resize(chartEl.clientWidth, chartEl.clientHeight)).observe(chartEl);
+const maS = chart.addLineSeries({color:'#ff9800', lineWidth:2, priceLineVisible:false, lastValueVisible:false});
+
+const ov = $('ov'), ctx = ov.getContext('2d');
+
+new ResizeObserver(() => {
+  chart.resize(chartEl.clientWidth, chartEl.clientHeight);
+  drawAll();
+}).observe(chartEl);
+chart.timeScale().subscribeVisibleLogicalRangeChange(() => drawAll());
 
 function load() {
   candles = genCandles(active, tfKey);
   candleS.setData(candles.map(({time, open, high, low, close}) => ({time, open, high, low, close})));
   volS.setData(candles.map(c => ({time:c.time, value:c.vol, color: c.close >= c.open ? '#26a69a66' : '#ef535066'})));
+  maS.setData(ma20(candles));
+  maS.applyOptions({visible: showMA});
   chart.timeScale().fitContent();
   renderAll();
 }
 
-// Canlı fiyat akışı simülasyonu
+// ---- Canlı fiyat, emir ve SL/TP kontrolü ----
 setInterval(() => {
   for (const s in prices) prices[s] *= 1 + (Math.random() - 0.5) * (s === active ? 0.002 : 0.001);
   const c = candles[candles.length - 1];
   const p = prices[active];
   c.close = p; c.high = Math.max(c.high, p); c.low = Math.min(c.low, p);
   candleS.update({time:c.time, open:c.open, high:c.high, low:c.low, close:c.close});
+  const m = ma20(candles).pop();
+  if (m) maS.update(m);
+  checkOrders();
+  checkPositions();
+  save();
   renderAll();
 }, 1000);
+
+// Bekleyen limit ve stop emirlerini kontrol eder
+function checkOrders() {
+  for (const o of [...store.orders]) {
+    const p = prices[o.sym];
+    const hit = o.side === 'buy'
+      ? (o.kind === 'limit' ? p <= o.price : p >= o.price)
+      : (o.kind === 'limit' ? p >= o.price : p <= o.price);
+    if (!hit) continue;
+    store.orders = store.orders.filter(x => x !== o);
+    const err = exec(o.side, o.sym, o.qty, p);
+    msgSet(`${o.sym} ${o.kind === 'limit' ? 'limit' : 'stop'} emri ${err ? 'iptal: ' + err : 'gerçekleşti @ ' + fmtP(p)}`);
+  }
+}
+
+// Zarar durdur ve kâr al seviyelerini kontrol eder
+function checkPositions() {
+  for (const s of Object.keys(store.pos)) {
+    const pos = store.pos[s], p = prices[s];
+    let why = null;
+    if (pos.sl && p <= pos.sl) why = 'Zarar durdur tetiklendi';
+    else if (pos.tp && p >= pos.tp) why = 'Kâr al tetiklendi';
+    if (why) {
+      const q = pos.qty;
+      exec('sell', s, q, p);
+      msgSet(`${why}: ${s} ${q} adet satıldı @ ${fmtP(p)}`);
+    }
+  }
+}
+
+// Ortak alım-satım mantığı. Hata varsa metin, yoksa null döner.
+function exec(side, sym, q, p) {
+  const pos = store.pos[sym] || {qty:0, avg:0};
+  if (side === 'buy') {
+    const cost = q * p;
+    if (cost > store.cash) return 'Yetersiz nakit.';
+    store.cash -= cost;
+    pos.avg = (pos.avg * pos.qty + cost) / (pos.qty + q);
+    pos.qty += q;
+    store.pos[sym] = pos;
+  } else {
+    if (q > pos.qty) return 'Yetersiz pozisyon.';
+    store.cash += q * p;
+    pos.qty -= q;
+    if (pos.qty > 0) store.pos[sym] = pos;
+    else delete store.pos[sym];
+  }
+  return null;
+}
+
+// ---- Çizim ----
+function setTool(t) {
+  tool = t;
+  pending = null; preview = null;
+  ov.style.pointerEvents = t === 'select' ? 'none' : 'auto';
+  ov.style.cursor = t === 'select' ? 'default' : 'crosshair';
+  ov.style.touchAction = t === 'select' ? 'auto' : 'none';
+  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  const hints = {
+    select: 'Grafiği kaydırmak ve yakınlaştırmak için Seç modunda kalın',
+    trend:  'Trend: iki noktaya tıklayın (Esc iptal)',
+    hline:  'Yatay çizgi: bir noktaya tıklayın',
+    zone:   'Bölge: iki köşeye tıklayın (Esc iptal)',
+    text:   'Metin: grafikte bir yere tıklayın'
+  };
+  $('hint').textContent = hints[t];
+  drawAll();
+}
+
+function pointAt(e) {
+  const r = chartEl.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const l = chart.timeScale().coordinateToLogical(x);
+  const p = candleS.coordinateToPrice(y);
+  if (l == null || p == null) return null;
+  return {l, p};
+}
+
+ov.addEventListener('pointerdown', e => {
+  if (tool === 'select') return;
+  e.preventDefault();
+  const pt = pointAt(e);
+  if (!pt) return;
+  if (tool === 'hline') {
+    list().push({type:'hline', a:pt});
+  } else if (tool === 'text') {
+    const t = prompt('Metin yazın:');
+    if (t) list().push({type:'text', a:pt, text:t});
+  } else if (!pending) {
+    pending = pt;
+  } else {
+    list().push({type:tool, a:pending, b:pt});
+    pending = null; preview = null;
+  }
+  drawAll();
+});
+
+ov.addEventListener('pointermove', e => {
+  if (!pending) return;
+  const pt = pointAt(e);
+  if (pt) { preview = {type:tool, a:pending, b:pt}; drawAll(); }
+});
+
+ov.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  pending = null; preview = null; drawAll();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { pending = null; preview = null; drawAll(); }
+});
+
+function drawAll() {
+  const w = chartEl.clientWidth, h = chartEl.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (ov.width !== Math.round(w * dpr) || ov.height !== Math.round(h * dpr)) {
+    ov.width = Math.round(w * dpr); ov.height = Math.round(h * dpr);
+    ov.style.width = w + 'px'; ov.style.height = h + 'px';
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const ts = chart.timeScale();
+  const X = l => ts.logicalToCoordinate(l);
+  const Y = p => candleS.priceToCoordinate(p);
+  const dot = (x, y, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); };
+
+  // Pozisyon ve bekleyen emir çizgileri (aktif sembol için)
+  const extra = [];
+  const pos = store.pos[active];
+  if (pos) {
+    extra.push({type:'hline', a:{l:0, p:pos.avg}, label:'Ortalama', color:'#9e9e9e'});
+    if (pos.sl) extra.push({type:'hline', a:{l:0, p:pos.sl}, label:'Zarar durdur', color:'#ef5350'});
+    if (pos.tp) extra.push({type:'hline', a:{l:0, p:pos.tp}, label:'Kâr al', color:'#26a69a'});
+  }
+  for (const o of store.orders) {
+    if (o.sym !== active) continue;
+    extra.push({type:'hline', a:{l:0, p:o.price}, label:(o.kind === 'limit' ? 'Limit ' : 'Stop ') + (o.side === 'buy' ? 'Al' : 'Sat'), color:'#b39ddb'});
+  }
+
+  const items = [...list(), ...extra, ...(preview ? [preview] : [])];
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.lineWidth = 2;
+
+  for (const d of items) {
+    const col = d.color || '#f5c542';
+    const x1 = X(d.a.l), y1 = Y(d.a.p);
+    if (x1 == null || y1 == null) continue;
+
+    if (d.type === 'hline') {
+      ctx.strokeStyle = col; ctx.fillStyle = col;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(0, y1); ctx.lineTo(w, y1); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillText((d.label ? d.label + ' ' : '') + fmtP(d.a.p), 6, y1 - 5);
+    } else if (d.type === 'text') {
+      ctx.fillStyle = '#d1d4dc';
+      ctx.fillText(d.text, x1, y1);
+    } else if (d.b) {
+      const x2 = X(d.b.l), y2 = Y(d.b.p);
+      if (x2 == null || y2 == null) continue;
+      if (d.type === 'trend') {
+        ctx.strokeStyle = '#f5c542';
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        dot(x1, y1, '#f5c542'); dot(x2, y2, '#f5c542');
+      } else if (d.type === 'zone') {
+        ctx.fillStyle = 'rgba(41,98,255,0.18)';
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        ctx.strokeStyle = '#2962ff';
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      }
+    }
+  }
+}
+
+// Yerel tepe ve diplerden destek/direnç çizgileri
+function autoLevels() {
+  if (candles.length < 10) return;
+  const res = [], sup = [];
+  for (let i = 3; i < candles.length - 3; i++) {
+    let isH = true, isL = true;
+    for (let j = i - 3; j <= i + 3; j++) {
+      if (j === i) continue;
+      if (candles[j].high >= candles[i].high) isH = false;
+      if (candles[j].low <= candles[i].low) isL = false;
+    }
+    if (isH) res.push(candles[i].high);
+    if (isL) sup.push(candles[i].low);
+  }
+  const L = list();
+  for (let k = L.length - 1; k >= 0; k--) if (L[k].auto) L.splice(k, 1);
+  res.slice(-2).forEach(p => L.push({type:'hline', a:{l:0, p}, auto:true, label:'Direnç', color:'#ef5350'}));
+  sup.slice(-2).forEach(p => L.push({type:'hline', a:{l:0, p}, auto:true, label:'Destek', color:'#26a69a'}));
+  msgSet((res.length + sup.length) ? 'Destek ve direnç çizgileri eklendi.' : 'Yeterli tepe/dip bulunamadı.');
+  drawAll();
+}
+
+// ---- Emirler ----
+function applyLevels() {
+  const pos = store.pos[active];
+  if (!pos) return 'Önce bu sembolde pozisyon açın.';
+  const sl = +$('sl').value, tp = +$('tp').value, p = prices[active];
+  if (sl && sl >= p) return 'Zarar durdur fiyatın altında olmalı.';
+  if (tp && tp <= p) return 'Kâr al fiyatın üstünde olmalı.';
+  if (sl) pos.sl = sl;
+  if (tp) pos.tp = tp;
+  return null;
+}
+
+function placeOrder(side) {
+  const q = Math.floor(+$('qty').value);
+  if (!(q > 0)) return msgSet('Geçerli bir miktar girin.');
+  const kind = $('otype').value;
+
+  if (kind === 'market') {
+    const err = exec(side, active, q, prices[active]);
+    if (err) return msgSet(err);
+    let text = `${q} adet ${active} ${side === 'buy' ? 'alındı' : 'satıldı'} @ ${fmtP(prices[active])}`;
+    if (side === 'buy' && ($('sl').value || $('tp').value)) {
+      const e2 = applyLevels();
+      text += e2 ? ` (SL/TP ayarlanmadı: ${e2})` : ' · SL/TP ayarlandı';
+    }
+    msgSet(text);
+  } else {
+    const price = +$('oprice').value;
+    if (!(price > 0)) return msgSet('Limit veya stop için fiyat girin.');
+    store.orders.push({id: Date.now() + Math.random(), side, kind, sym: active, qty: q, price});
+    msgSet(`${kind === 'limit' ? 'Limit' : 'Stop'} emri oluşturuldu, fiyat gelince gerçekleşecek.`);
+  }
+  save();
+  renderAll();
+}
+
+function renderOrders() {
+  if (!store.orders.length) { $('orders').innerHTML = ''; return; }
+  $('orders').innerHTML = '<div class="muted" style="font-size:12px;margin-bottom:4px">Bekleyen emirler</div>' +
+    store.orders.map(o => `<div class="row"><span>${o.sym} ${o.side === 'buy' ? 'Al' : 'Sat'} ${o.qty} · ${o.kind === 'limit' ? 'Limit' : 'Stop'} ${fmtP(o.price)}</span>
+      <button data-id="${o.id}">İptal</button></div>`).join('');
+}
 
 // ---- Arayüz ----
 function renderAll() {
@@ -195,7 +538,8 @@ function renderAll() {
     const pos = store.pos[s], val = pos.qty * prices[s];
     const pnl = (prices[s] - pos.avg) * pos.qty;
     posVal += val;
-    posHtml.push(`<div class="row"><span>${s} · ${pos.qty} adet<br><span class="muted">ort. ${fmtP(pos.avg, s)}</span></span>
+    const lv = [pos.sl ? 'SL ' + fmtP(pos.sl) : '', pos.tp ? 'TP ' + fmtP(pos.tp) : ''].filter(Boolean).join(' · ');
+    posHtml.push(`<div class="row"><span>${s} · ${pos.qty} adet<br><span class="muted">ort. ${fmtP(pos.avg)}${lv ? ' · ' + lv : ''}</span></span>
       <span class="${cls(pnl)}">${pnl >= 0 ? '+' : ''}${fmtM(pnl)}</span></div>`);
   }
   $('positions').innerHTML = posHtml.join('') || '<div class="muted">Açık pozisyon yok</div>';
@@ -205,35 +549,11 @@ function renderAll() {
   $('wl').innerHTML = Object.keys(SYMBOLS).map(s => {
     const c = pct(prices[s], openP[s]);
     return `<div class="row wl" data-s="${s}"><span>${s}</span>
-      <span>${fmtP(prices[s], s)} <span class="${cls(c)}">${c >= 0 ? '+' : ''}${c.toFixed(2)}%</span></span></div>`;
+      <span>${fmtP(prices[s])} <span class="${cls(c)}">${c >= 0 ? '+' : ''}${c.toFixed(2)}%</span></span></div>`;
   }).join('');
-}
 
-function trade(side) {
-  const msg = $('msg');
-  const q = Math.floor(+$('qty').value);
-  if (!(q > 0)) return msg.textContent = 'Geçerli bir miktar girin.';
-  const p = prices[active];
-  const pos = store.pos[active] || {qty:0, avg:0};
-
-  if (side === 'buy') {
-    const cost = q * p;
-    if (cost > store.cash) return msg.textContent = 'Yetersiz nakit.';
-    store.cash -= cost;
-    pos.avg = (pos.avg * pos.qty + cost) / (pos.qty + q);
-    pos.qty += q;
-    msg.textContent = `${q} adet ${active} alındı @ ${fmtP(p)}`;
-  } else {
-    if (q > pos.qty) return msg.textContent = 'Yetersiz pozisyon.';
-    store.cash += q * p;
-    pos.qty -= q;
-    msg.textContent = `${q} adet ${active} satıldı @ ${fmtP(p)}`;
-  }
-
-  if (pos.qty > 0) store.pos[active] = pos;
-  else delete store.pos[active];
-  save();
-  renderAll();
+  renderOrders();
+  drawAll();
 }
 
 function select(s) {
@@ -241,6 +561,222 @@ function select(s) {
   $('sym').value = s;
   load();
 }
+
+function setTF(k) {
+  tfKey = k;
+  [...$('tf').children].forEach(x => x.className = x.textContent === k ? 'on' : '');
+  load();
+}
+
+// ---- Eğitim içeriği ----
+const LESSONS = [
+  {c:'Başlangıç', t:'Borsa ve hisse senedi', b:`<p>Hisse senedi, bir şirketin küçük bir parçasının sahipliğini gösterir. Borsa, bu payların alınıp satıldığı yerdir.</p>
+    <p>Şirket büyür ve kâr ederse hissenin değeri artabilir. Zarar ederse değer düşebilir. Yatırımcı kazancını bu fiyat farkından elde eder.</p>`},
+  {c:'Başlangıç', t:'BIST ve endeksler', b:`<p><b>BIST 100</b>, Borsa İstanbul'daki en büyük 100 şirketin genel performansını ölçen endekstir.</p>
+    <p>Endeks yükseliyorsa piyasa genel olarak yükseliyor demektir. Ama tek bir hisse endeksten farklı hareket edebilir.</p>`},
+  {c:'Başlangıç', t:'Lot, seans, tavan ve taban', b:`<p>Hisseler adetle alınır. Borsa İstanbul'da bir gün içinde fiyat, önceki kapanışa göre yaklaşık ±%10 ile sınırlıdır.</p>
+    <ul><li><b>Tavan:</b> Yukarı sınır. Fiyat buraya ulaşırsa daha fazla yükselmez.</li>
+    <li><b>Taban:</b> Aşağı sınır. Fiyat buraya inerse daha fazla düşmez.</li></ul>
+    <p>Seans saatleri ve sınırlar değişebilir. Güncel kuralları borsaistanbul.com'dan kontrol edin.</p>`},
+  {c:'Başlangıç', t:'Maliyetler, vergi ve takas', b:`<ul>
+    <li><b>Komisyon:</b> Aracı kurum her alım ve satımda ücret alabilir.</li>
+    <li><b>Vergi:</b> Hisse satış kazancına vergi uygulanabilir. Oranlar ve istisnalar için güncel mevzuata bakın.</li>
+    <li><b>Takas:</b> Hisse alımı genellikle birkaç iş günü sonra hesaba yansır. Bu sürece takas denir.</li></ul>
+    <p>Bu uygulamada komisyon, vergi ve takas yoktur. Gerçek piyasada bunları hesaba katmanız gerekir.</p>`},
+  {c:'Başlangıç', t:'Temettü, bedelsiz ve bölünme', b:`<ul>
+    <li><b>Temettü:</b> Şirketin kârından hissedarlara ödenen paydır.</li>
+    <li><b>Bedelsiz sermaye artırımı:</b> Ek hisse ücretsiz verilir ama fiyat buna göre düşer. Toplam değer aynı kalır.</li>
+    <li><b>Bölünme (split):</b> Bir hisse birkaç hisseye ayrılır. Fiyat düşer, adet artar.</li></ul>
+    <p>Bu olaylar grafikte fiyatın düştüğü gibi görünebilir. Sebebini bilmek önemlidir.</p>`},
+  {c:'Başlangıç', t:'Halka arz (IPO)', b:`<p>Halka arz, şirketin hisselerini ilk kez yatırımcılara satmasıdır.</p>
+    <p>Talep çok yüksek olabilir ve ilk günlerde fiyat çok dalgalanabilir. Katılmadan önce izahnameyi KAP ve SPK kaynaklarından okumak gerekir.</p>`},
+  {c:'Başlangıç', t:'Bilanço ve temel oranlar', b:`<p>Bilanço, şirketin varlık, borç ve kârını gösteren finansal tablodur.</p>
+    <ul><li><b>F/K:</b> Hisse fiyatının hisse başı kâra oranı. Düşük olması her zaman ucuz olduğu anlamına gelmez.</li>
+    <li><b>PD/DD:</b> Piyasa değerinin defter değerine oranı.</li>
+    <li><b>Borç/Özkaynak:</b> Borç yükü. Yüksekse risk artar.</li></ul>
+    <p>Örnek: Hisse 50 TL, hisse başı kâr 5 TL ise F/K = 50 / 5 = 10.</p>`},
+  {c:'Başlangıç', t:'Diğer yatırım araçları', b:`<ul>
+    <li><b>Yatırım fonu ve ETF:</b> Birçok varlığı tek üründe toplar, çeşitlendirme sağlar.</li>
+    <li><b>Tahvil ve bono:</b> Borç verme karşılığında faiz getirisi. Genelde hisseden daha düşük risklidir.</li>
+    <li><b>Altın ve döviz:</b> Enflasyon veya belirsizlik dönemlerinde korunma aracı olarak kullanılır.</li>
+    <li><b>Kripto para:</b> Çok oynak ve yüksek risklidir.</li>
+    <li><b>Vadeli işlem ve opsiyon:</b> Karmaşık ve kaldıraçlı ürünlerdir. Yeni başlayanlar için uygun değildir.</li></ul>`},
+
+  {c:'Emirler', t:'Emir türleri: piyasa, limit, stop', demo:'limit', dl:'▶ Örnek limit emri koy', b:`<ul>
+    <li><b>Piyasa emri:</b> O anki fiyattan hemen gerçekleşir. Hızlıdır ama fiyatı garanti etmez.</li>
+    <li><b>Limit emri:</b> Sizin belirlediğiniz fiyata ulaşılınca gerçekleşir. Alışta fiyat limitin altına inerse, satışta üstüne çıkarsa işlem olur.</li>
+    <li><b>Stop emri:</b> Fiyat belirlediğiniz seviyeye gelince piyasa emrine dönüşür.</li></ul>
+    <p>Bu dersteki düğme, mevcut fiyatın biraz altına bir limit alım emri koyar. Grafikte mor çizgi olarak görünür ve fiyat oraya inince gerçekleşir.</p>`},
+  {c:'Emirler', t:'Zarar durdur (stop-loss) ve kâr al', demo:'slTp', dl:'▶ Örnek pozisyon kur ve grafikte göster', b:`<p>Pozisyona önceden çıkış planı koymak, panikle ya da açgözlülükle karar vermenizi önler.</p>
+    <ul><li><b>Zarar durdur:</b> Fiyat bu seviyenin altına inerse otomatik satılır. Zararı sınırlar.</li>
+    <li><b>Kâr al:</b> Fiyat bu seviyenin üstüne çıkarsa otomatik satılır. Kârı kilitler.</li></ul>
+    <p>Alım yaparken SL/TP alanlarını doldurabilir ya da sonradan "Açık pozisyona SL/TP uygula" ile ekleyebilirsiniz. Grafikte kırmızı (zarar durdur) ve yeşil (kâr al) çizgi olarak görünür.</p>`},
+  {c:'Emirler', t:'Stop emri ve kırılım', demo:'stop', dl:'▶ Örnek stop emri koy', b:`<p>Bir direnç seviyesinin üzerine çıkıldığında yükselişin devam edebileceğini düşünenler, o seviyenin üstüne <b>alış stop emri</b> koyar.</p>
+    <p>Fiyat bu seviyeye gelince alım gerçekleşir. Ancak kırılımlar sahte de olabilir; fiyat hemen geri dönebilir. Her kırılım güvenilir değildir.</p>`},
+  {c:'Emirler', t:'Kaldıraç ve açığa satış', b:`<p><b>Kaldıraç:</b> Borçlanarak daha büyük pozisyon açmaktır. Kazancı büyütür, ama zararı da aynı oranda büyütür. Sermayenizden fazlasını kaybedebilirsiniz.</p>
+    <p><b>Açığa satış:</b> Hisseye sahip olmadan satmak ve sonra daha düşük fiyattan geri almak demektir. Yüksek risklidir.</p>
+    <p>Bu uygulamada kaldıraç ve açığa satış yoktur.</p>`},
+
+  {c:'Grafik', t:'Mum grafiği nasıl okunur?', b:`<p>Her mum, belirli bir süredeki fiyat hareketini gösterir.</p>
+    <ul><li><b>Yeşil mum:</b> Kapanış açılıştan yüksek. Fiyat yükselmiş.</li>
+    <li><b>Kırmızı mum:</b> Kapanış açılıştan düşük. Fiyat düşmüş.</li>
+    <li><b>Fitiller (ince çizgiler):</b> Süre içindeki en yüksek ve en düşük fiyatı gösterir.</li></ul>`},
+  {c:'Grafik', t:'Zaman dilimleri', demo:'tf1h', dl:'▶ 1 saatlik grafiğe geç', b:`<p>Üstteki <b>1dk, 5dk, 1sa, 1G</b> düğmeleri her mumun kapsadığı süreyi belirler.</p>
+    <ul><li><b>Kısa dilimler:</b> Anlık hareketleri gösterir, daha oynaktır.</li>
+    <li><b>Uzun dilimler:</b> Genel yönü gösterir, daha sakindir.</li></ul>
+    <p>Aynı hisse farklı dilimlerde çok farklı görünebilir. Kendi stratejinize göre dilim seçin.</p>`},
+  {c:'Grafik', t:'Trend', demo:'trend', dl:'▶ Trend çizgisi çiz', b:`<p>Fiyatın genel yönüne <b>trend</b> denir.</p>
+    <ul><li><b>Yükseliş trendi:</b> Dipler ve tepeler giderek yükselir.</li>
+    <li><b>Düşüş trendi:</b> Dipler ve tepeler giderek düşer.</li>
+    <li><b>Yatay:</b> Fiyat belirli bir aralıkta gidip gelir.</li></ul>
+    <p>Gösterilen çizgi, grafiğin ilk yarısındaki en düşük nokta ile ikinci yarısındaki en düşük noktayı birleştirir.</p>`},
+  {c:'Grafik', t:'Destek ve direnç', demo:'levels', dl:'▶ Otomatik S/D çiz', b:`<ul>
+    <li><b>Destek:</b> Fiyatın altına inmekte zorlandığı alt seviye. Alıcılar burada toplanır.</li>
+    <li><b>Direnç:</b> Fiyatın üstüne çıkmakta zorlandığı üst seviye. Satıcılar burada toplanır.</li></ul>
+    <p>Bir seviye kırıldığında genellikle rolünü değiştirir: direnç kırılınca destek olabilir.</p>`},
+  {c:'Grafik', t:'Hareketli ortalama (MA20)', demo:'ma', dl:'▶ MA20 göster', b:`<p>Turuncu çizgi, son 20 mumun kapanış ortalamasıdır. Fiyatın genel yönünü yumuşatarak gösterir.</p>
+    <ul><li>Fiyat çizginin <b>üstündeyse</b>: kısa vadede güçlü görünüm.</li>
+    <li>Fiyat çizginin <b>altındaysa</b>: kısa vadede zayıf görünüm.</li></ul>
+    <p>Bu bir kural değil, yorum aracıdır. Her zaman doğru çalışmaz.</p>`},
+  {c:'Grafik', t:'Hacim', b:`<p>Hacim, belirli bir sürede alınıp satılan miktardır. Grafiğin altındaki sütunlar hacmi gösterir.</p>
+    <p>Fiyat yükselirken hacim artıyorsa hareket daha güçlü kabul edilir. Düşük hacimli yükselişler daha zayıf olabilir.</p>`},
+  {c:'Grafik', t:'Mum kalıpları', b:`<p>Bazı mum şekilleri popülerdir:</p>
+    <ul><li><b>Çekiç:</b> Küçük gövde, uzun alt fitil. Düşüşte alıcıların geri geldiğini gösterebilir.</li>
+    <li><b>Yutan mum:</b> Önceki kırmızı mumu tamamen kapsayan yeşil mum (ya da tersi).</li></ul>
+    <p>Tek başına karar için yeterli değildir. Trend ve destek/direnç ile birlikte değerlendirin.</p>`},
+  {c:'Grafik', t:'RSI ve MACD (bilgi)', b:`<p><b>RSI</b>, son dönemdeki yükseliş ve düşüşlerin gücünü 0 ile 100 arasında ölçer. 70 üzeri aşırı alım, 30 altı aşırı satım olarak yorumlanır.</p>
+    <p><b>MACD</b>, iki hareketli ortalamanın farkını gösterir ve trend değişimlerini izlemek için kullanılır.</p>
+    <p>Bu uygulamada henüz bu göstergeler yoktur. Bunları anlamak için yalnızca bilgi amaçlı okuyun.</p>`},
+
+  {c:'Risk ve psikoloji', t:'Risk yönetimi ve pozisyon büyüklüğü', calc:true, b:`<p>Temel kural: tek bir işlemde sermayenizin genelde <b>%1 ile %2</b>'sinden fazlasını riske atmayın.</p>
+    <p>Aşağıdaki hesaplayıcı, zarar durdur mesafenize göre kaç adet alabileceğinizi gösterir.</p>`},
+  {c:'Risk ve psikoloji', t:'Çeşitlendirme', b:`<p>Tüm paranızı tek hisseye koymak, o şirkete özgü kötü bir haberde büyük zarar riski taşır.</p>
+    <p>Farklı sektörlere ve farklı varlık türlerine dağıtmak riski azaltır. Ama riski tamamen ortadan kaldırmaz.</p>`},
+  {c:'Risk ve psikoloji', t:'Duygusal tuzaklar', b:`<ul>
+    <li><b>FOMO (kaçırma korkusu):</b> "Herkes kazanıyor" düşüncesiyle yüksek fiyattan almak.</li>
+    <li><b>Panik satışı:</b> Düşüşte plansız satmak.</li>
+    <li><b>Zararı büyütmek:</b> Zararda olan işlemi "toparlar" umuduyla tutmak.</li>
+    <li><b>Aşırı işlem:</b> Sık alım satım hem maliyeti hem hata riskini artırır.</li></ul>
+    <p>Önceden yazılı bir plan ve zarar durdur emri en iyi korumadır.</p>`},
+  {c:'Risk ve psikoloji', t:'Faiz, enflasyon ve borsa', b:`<p>Merkez bankası faiz kararları, enflasyon ve döviz kuru borsayı etkiler.</p>
+    <p>Genel olarak faizlerin yükselmesi borsa için olumsuz, düşmesi olumlu yorumlanır. Ama piyasa her zaman bu kurala uymaz; beklentilere göre hareket eder.</p>`},
+  {c:'Risk ve psikoloji', t:'Bilgi kaynakları: KAP ve SPK', b:`<ul>
+    <li><b>KAP (Kamuyu Aydınlatma Platformu):</b> Şirketlerin resmi açıklamaları, bilançolar ve özel durum bildirimleri burada yayımlanır.</li>
+    <li><b>SPK (Sermaye Piyasası Kurulu):</b> Sermaye piyasalarını düzenleyen ve denetleyen kurumdur.</li></ul>
+    <p>Haberlerden önce resmi kaynaklara bakın. Sosyal medyadaki "kesin kazanç" tavsiyeleri çoğu zaman tuzaktır.</p>`},
+  {c:'Risk ve psikoloji', t:'Önemli uyarı', b:`<p>Bu uygulama <b>yalnızca eğitim amaçlıdır</b>. Yatırım tavsiyesi değildir ve gerçek fiyatları yansıtmaz.</p>
+    <p>Gerçek parayla yatırım yapmadan önce lisanslı bir kurumdan veya uzmandan destek alın. Grafik kalıpları gelecekteki fiyatı garanti etmez.</p>`}
+];
+
+let cur = 0;
+
+function buildLessonSelect() {
+  const groups = {};
+  LESSONS.forEach((L, i) => { (groups[L.c] = groups[L.c] || []).push([i, L.t]); });
+  $('eduSel').innerHTML = Object.keys(groups).map(c =>
+    `<optgroup label="${c}">${groups[c].map(([i, t]) => `<option value="${i}">${t}</option>`).join('')}</optgroup>`
+  ).join('');
+}
+
+function renderCalc() {
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.style.marginTop = '8px';
+  div.innerHTML = `<div class="grid2">
+      <label class="muted">Sermaye (TL)<input id="cS" type="number" value="100000"></label>
+      <label class="muted">Riske atılan (%)<input id="cR" type="number" value="2" step="0.5"></label>
+      <label class="muted">Giriş fiyatı<input id="cE" type="number" step="any"></label>
+      <label class="muted">Zarar durdur fiyatı<input id="cL" type="number" step="any"></label>
+    </div>
+    <p id="cOut" style="margin:8px 0 0"></p>`;
+  $('eduB').appendChild(div);
+  $('cE').value = prices[active].toFixed(decimals(prices[active]));
+  $('cL').value = (prices[active] * 0.95).toFixed(decimals(prices[active]));
+  ['cS', 'cR', 'cE', 'cL'].forEach(id => $(id).oninput = calcRisk);
+  calcRisk();
+}
+
+function calcRisk() {
+  const S = +$('cS').value, R = +$('cR').value / 100, E = +$('cE').value, L = +$('cL').value;
+  if (!(E > L)) return $('cOut').textContent = 'Giriş fiyatı zarar durdur fiyatından büyük olmalı.';
+  const maxLoss = S * R, perShare = E - L;
+  const q = Math.floor(maxLoss / perShare);
+  $('cOut').innerHTML = `En fazla zarar: <b>${fmtM(maxLoss)} TL</b><br>Hisse başı risk: ${fmtP(perShare)}<br>
+    Önerilen adet: <b>${q}</b> (yaklaşık ${fmtM(q * E)} TL yatırım)`;
+}
+
+function showLesson() {
+  const L = LESSONS[cur];
+  $('eduSel').value = cur;
+  $('eduT').textContent = L.t;
+  $('eduB').innerHTML = L.b;
+  if (L.calc) renderCalc();
+  $('eduN').textContent = `${cur + 1} / ${LESSONS.length}`;
+  $('eduPrev').disabled = cur === 0;
+  $('eduNext').disabled = cur === LESSONS.length - 1;
+  $('eduDemo').style.display = L.demo ? '' : 'none';
+  $('eduDemo').textContent = L.dl || '▶ Grafikte göster';
+  localStorage.setItem('edu_last', cur);
+}
+
+function openEdu(index) {
+  cur = index !== undefined ? index : (+localStorage.getItem('edu_last') || 0);
+  showLesson();
+  $('edu').classList.add('show');
+}
+function closeEdu() {
+  $('edu').classList.remove('show');
+  localStorage.setItem('edu_seen', '1');
+}
+
+// ---- Ders gösterimleri: grafikte gerçek bir durumu kurar ----
+const DEMOS = {
+  tf1h() {
+    setTF('1sa');
+    msgSet('1 saatlik grafik gösteriliyor.');
+  },
+  trend() {
+    const n = candles.length, h = Math.floor(n / 2);
+    let i1 = 0, i2 = h;
+    for (let i = 0; i < h; i++) if (candles[i].low < candles[i1].low) i1 = i;
+    for (let i = h; i < n; i++) if (candles[i].low < candles[i2].low) i2 = i;
+    list().push({type:'trend', a:{l:i1, p:candles[i1].low}, b:{l:i2, p:candles[i2].low}});
+    msgSet('Örnek trend çizgisi eklendi.');
+  },
+  levels() {
+    autoLevels();
+  },
+  ma() {
+    if (!showMA) $('ma').click();
+    msgSet('MA20 grafikte gösteriliyor.');
+  },
+  limit() {
+    const p = prices[active];
+    const q = Math.max(1, Math.min(10, Math.floor(store.cash * 0.2 / (p * 0.97))));
+    store.orders.push({id: Date.now() + Math.random(), side:'buy', kind:'limit', sym:active, qty:q, price:p * 0.97});
+    msgSet(`Örnek limit alım emri: ${q} adet @ ${fmtP(p * 0.97)}. Fiyat buraya inerse gerçekleşir.`);
+  },
+  stop() {
+    const p = prices[active];
+    const q = Math.max(1, Math.min(10, Math.floor(store.cash * 0.2 / (p * 1.03))));
+    store.orders.push({id: Date.now() + Math.random(), side:'buy', kind:'stop', sym:active, qty:q, price:p * 1.03});
+    msgSet(`Örnek stop alım emri: ${q} adet @ ${fmtP(p * 1.03)}. Fiyat buraya çıkarsa gerçekleşir.`);
+  },
+  slTp() {
+    let p = prices[active];
+    const q = Math.floor(Math.min(10, store.cash * 0.2 / p));
+    if (!store.pos[active] && q < 1) {
+      select('THYAO');
+      return DEMOS.slTp();
+    }
+    if (!store.pos[active]) exec('buy', active, Math.max(1, q), p);
+    const pos = store.pos[active];
+    p = prices[active];
+    pos.sl = +(p * 0.95).toFixed(decimals(p));
+    pos.tp = +(p * 1.10).toFixed(decimals(p));
+    msgSet(`Örnek pozisyon: Zarar durdur ${fmtP(pos.sl)}, Kâr al ${fmtP(pos.tp)}. Grafikte görebilirsiniz.`);
+  }
+};
 
 // ---- Başlangıç ----
 $('sym').innerHTML = Object.keys(SYMBOLS).map(s => `<option value="${s}">${s}</option>`).join('');
@@ -252,22 +788,48 @@ for (const k of Object.keys(TF)) {
   const b = document.createElement('button');
   b.textContent = k;
   if (k === tfKey) b.className = 'on';
-  b.onclick = () => {
-    tfKey = k;
-    [...tfBox.children].forEach(x => x.className = x === b ? 'on' : '');
-    load();
-  };
+  b.onclick = () => setTF(k);
   tfBox.appendChild(b);
 }
 
-$('buy').onclick = () => trade('buy');
-$('sell').onclick = () => trade('sell');
+document.querySelectorAll('.tool').forEach(b => b.onclick = () => setTool(b.dataset.t));
+$('auto').onclick = autoLevels;
+$('clear').onclick = () => { list().length = 0; pending = null; preview = null; drawAll(); };
+$('ma').onclick = () => {
+  showMA = !showMA;
+  maS.applyOptions({visible: showMA});
+  $('ma').textContent = 'MA20: ' + (showMA ? 'Açık' : 'Kapalı');
+  $('ma').classList.toggle('on', showMA);
+};
+
+$('otype').onchange = () => {
+  const market = $('otype').value === 'market';
+  $('oprice').disabled = market;
+  if (market) $('oprice').value = '';
+};
+$('buy').onclick = () => placeOrder('buy');
+$('sell').onclick = () => placeOrder('sell');
+$('slbtn').onclick = () => {
+  const e = applyLevels();
+  msgSet(e || 'Zarar durdur ve kâr al uygulandı.');
+  save();
+  renderAll();
+};
+$('orders').onclick = e => {
+  const id = e.target.dataset.id;
+  if (!id) return;
+  store.orders = store.orders.filter(o => String(o.id) !== id);
+  save();
+  renderAll();
+};
+
 $('reset').onclick = () => {
   if (!confirm('Portföy sıfırlansın mı?')) return;
   store.cash = START_CASH;
   store.pos = {};
+  store.orders = [];
   save();
-  $('msg').textContent = 'Portföy sıfırlandı.';
+  msgSet('Portföy sıfırlandı.');
   renderAll();
 };
 $('wl').onclick = e => {
@@ -275,7 +837,41 @@ $('wl').onclick = e => {
   if (row) select(row.dataset.s);
 };
 
+// Eğitim penceresi olayları
+buildLessonSelect();
+$('edubtn').onclick = () => openEdu();
+$('eduSel').onchange = e => { cur = +e.target.value; showLesson(); };
+$('eduPrev').onclick = () => { if (cur > 0) { cur--; showLesson(); } };
+$('eduNext').onclick = () => { if (cur < LESSONS.length - 1) { cur++; showLesson(); } };
+$('eduClose').onclick = closeEdu;
+$('eduDemo').onclick = () => {
+  const L = LESSONS[cur];
+  closeEdu();
+  if (L.demo) DEMOS[L.demo]();
+  save();
+  renderAll();
+};
+$('edu').onclick = e => { if (e.target.id === 'edu') closeEdu(); };
+
+// Tek tıkla kurulum (Chrome, Edge ve Android'de çalışır)
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  $('installBtn').hidden = false;
+});
+$('installBtn').onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null;
+  $('installBtn').hidden = true;
+};
+window.addEventListener('appinstalled', () => { $('installBtn').hidden = true; });
+
+setTool('select');
 load();
+if (!localStorage.getItem('edu_seen')) openEdu(0);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
